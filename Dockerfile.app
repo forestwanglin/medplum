@@ -35,7 +35,7 @@ RUN chown -R 101:101 /usr/share/nginx/html && \
     chown 101:101 /docker-entrypoint.sh && \
     chmod +x /docker-entrypoint.sh
 
-EXPOSE 3000
+EXPOSE 3103
 
 # Drop to the nginx unprivileged user (UID 101)
 USER 101

@@ -6,7 +6,7 @@
 | 服务 | 镜像 | 容器端口 | 说明 |
 |------|------|----------|------|
 | `medplum-server` | `medplum-server:prod` | 8103 | API / FHIR 服务端，启动时自动执行数据库迁移 |
-| `medplum-app` | `medplum-app:prod` | 3000 | 管理后台前端（nginx 托管静态文件） |
+| `medplum-app` | `medplum-app:prod` | 3103 | 管理后台前端（nginx 托管静态文件） |
 
 构建文件：
 
@@ -52,7 +52,7 @@ MEDPLUM_ALLOWED_ORIGINS=https://mapp.shp.felh.tech
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 ```
 
-- `api`（8103）和 `app`（3000）只映射到宿主机，对外建议再加一层反向代理和 HTTPS。
+- `api`（8103）和 `app`（3103）只映射到宿主机，对外建议再加一层反向代理和 HTTPS。
 - 首次构建会执行 `npm ci` 和前端/后端编译，通常需要 5～15 分钟，取决于机器性能。
 - server 启动时会自动跑数据库迁移（`database.runMigrations` 默认开启），首次启动会慢一些。
 - 附件默认存到容器内 `file:./binary/`，由 `medplum-binary` 卷持久化。
@@ -69,7 +69,7 @@ docker compose -f docker-compose.prod.yml logs -f medplum-app
 
 ```bash
 curl -fsS http://127.0.0.1:8103/healthcheck
-curl -fsSI http://127.0.0.1:3000/
+curl -fsSI http://127.0.0.1:3103/
 ```
 
 - `healthcheck` 返回 `ok` 表示 server 已连上 PostgreSQL / Redis。
@@ -123,7 +123,7 @@ docker compose -f docker-compose.prod.yml -f docker-compose.prod.override.yml \
 仓库里已经按 `api.shp.felh.tech` / `mapp.shp.felh.tech` 写好了宿主机 nginx 配置：
 
 - `deploy/host-nginx/api.shp.felh.tech.conf` → `127.0.0.1:8103`
-- `deploy/host-nginx/mapp.shp.felh.tech.conf` → `127.0.0.1:3000`
+- `deploy/host-nginx/mapp.shp.felh.tech.conf` → `127.0.0.1:3103`
 
 ```bash
 cp deploy/host-nginx/api.shp.felh.tech.conf  /etc/nginx/conf.d/
