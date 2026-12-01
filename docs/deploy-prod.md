@@ -26,9 +26,9 @@ vi .env.prod
 
 ```dotenv
 # 浏览器实际访问的地址，不是容器内的 hostname
-MEDPLUM_BASE_URL=https://api.shp.felh.tech/
-MEDPLUM_APP_BASE_URL=https://mapp.shp.felh.tech/
-MEDPLUM_STORAGE_BASE_URL=https://api.shp.felh.tech/storage/
+MEDPLUM_BASE_URL=https://shpapi.felh.tech/
+MEDPLUM_APP_BASE_URL=https://shpapp.felh.tech/
+MEDPLUM_STORAGE_BASE_URL=https://shpapi.felh.tech/storage/
 
 # 已存在的数据库 / Redis
 MEDPLUM_DATABASE_HOST=host.docker.internal   # 见下方“网络说明”
@@ -41,7 +41,7 @@ MEDPLUM_REDIS_HOST=host.docker.internal
 MEDPLUM_REDIS_PORT=6379
 MEDPLUM_REDIS_PASSWORD=
 
-MEDPLUM_ALLOWED_ORIGINS=https://mapp.shp.felh.tech
+MEDPLUM_ALLOWED_ORIGINS=https://shpapp.felh.tech
 ```
 
 `.env.prod` 已加入 `.gitignore`，不会被提交。
@@ -120,48 +120,53 @@ docker compose -f docker-compose.prod.yml -f docker-compose.prod.override.yml \
 
 ## 5. 反向代理（HTTPS）
 
-仓库里已经按 `api.shp.felh.tech` / `mapp.shp.felh.tech` 写好了宿主机 nginx 配置：
+仓库里已经按 `shpapi.felh.tech` / `shpapp.felh.tech` 写好了宿主机 nginx 配置：
 
-- `deploy/host-nginx/api.shp.felh.tech.conf` → `127.0.0.1:8103`
-- `deploy/host-nginx/mapp.shp.felh.tech.conf` → `127.0.0.1:3103`
+- `deploy/host-nginx/shpapi.felh.tech.conf` → `127.0.0.1:8103`
+- `deploy/host-nginx/shpapp.felh.tech.conf` → `127.0.0.1:3103`
 
 ```bash
-cp deploy/host-nginx/api.shp.felh.tech.conf  /etc/nginx/conf.d/
-cp deploy/host-nginx/mapp.shp.felh.tech.conf /etc/nginx/conf.d/
+cp deploy/host-nginx/shpapi.felh.tech.conf  /etc/nginx/conf.d/
+cp deploy/host-nginx/shpapp.felh.tech.conf /etc/nginx/conf.d/
 nginx -t && nginx -s reload
 ```
 
-### 证书（先签证书，再启用 443 配置）
+### 证书
 
-`/etc/letsencrypt/live/felh.tech/` 下的证书通常只覆盖 `felh.tech` / `*.felh.tech`，
-**不覆盖 `api.shp.felh.tech` 这种三级域名**。先确认：
+`shpapi.felh.tech` / `shpapp.felh.tech` 都是 `felh.tech` 的一级子域名，
+已有的 `*.felh.tech` 泛域名证书可以直接覆盖，仓库配置默认引用：
 
-```bash
-certbot certificates
-# 或者直接看现有证书包含哪些域名
-openssl x509 -in /etc/letsencrypt/live/felh.tech/fullchain.pem -noout -text \
-  | grep -A1 'Subject Alternative Name'
+```text
+/etc/letsencrypt/live/felh.tech/{fullchain,privkey}.pem
 ```
 
-如果确实不包含这两个域名，按下面的顺序操作（先只启用 80 端口，避免
-`nginx -t` 因证书不存在而失败）：
+先确认现有证书包含通配符：
+
+```bash
+openssl x509 -in /etc/letsencrypt/live/felh.tech/fullchain.pem -noout -text \
+  | grep -A1 'Subject Alternative Name'
+# 期望看到 DNS:*.felh.tech
+```
+
+如果证书没有 `*.felh.tech`，需要单独签发。先只启用 80 端口，避免
+`nginx -t` 因证书不存在而失败：
 
 ```bash
 # 0. 确认 DNS 已解析到本机，且 80 端口可从公网访问
-dig +short api.shp.felh.tech
-dig +short mapp.shp.felh.tech
+dig +short shpapi.felh.tech
+dig +short shpapp.felh.tech
 
 # 1. 如果 443 配置已经复制进 conf.d，先移出去
 mkdir -p /root/medplum-nginx-backup
-mv /etc/nginx/conf.d/api.shp.felh.tech.conf /root/medplum-nginx-backup/ 2>/dev/null
-mv /etc/nginx/conf.d/mapp.shp.felh.tech.conf /root/medplum-nginx-backup/ 2>/dev/null
+mv /etc/nginx/conf.d/shpapi.felh.tech.conf /root/medplum-nginx-backup/ 2>/dev/null
+mv /etc/nginx/conf.d/shpapp.felh.tech.conf /root/medplum-nginx-backup/ 2>/dev/null
 
 # 2. 临时 80 端口 server，用于 ACME HTTP-01 校验
 mkdir -p /var/www/html/.well-known/acme-challenge
 cat > /etc/nginx/conf.d/medplum-acme.conf <<'EOF'
 server {
     listen 80;
-    server_name api.shp.felh.tech mapp.shp.felh.tech;
+    server_name shpapi.felh.tech shpapp.felh.tech;
     location /.well-known/acme-challenge/ {
         root /var/www/html;
     }
@@ -171,15 +176,16 @@ nginx -t && nginx -s reload
 
 # 3. 签发证书（第一个 -d 决定 lineage 目录名）
 certbot certonly --webroot -w /var/www/html \
-  -d api.shp.felh.tech -d mapp.shp.felh.tech
+  -d shpapi.felh.tech -d shpapp.felh.tech
 
-# 4. 确认证书文件存在
-ls -l /etc/letsencrypt/live/api.shp.felh.tech/
+# 4. 把两个配置里的证书路径改为 live/shpapi.felh.tech/
+#    ssl_certificate     /etc/letsencrypt/live/shpapi.felh.tech/fullchain.pem;
+#    ssl_certificate_key /etc/letsencrypt/live/shpapi.felh.tech/privkey.pem;
 
 # 5. 启用正式配置
 rm -f /etc/nginx/conf.d/medplum-acme.conf
-cp deploy/host-nginx/api.shp.felh.tech.conf  /etc/nginx/conf.d/
-cp deploy/host-nginx/mapp.shp.felh.tech.conf /etc/nginx/conf.d/
+cp deploy/host-nginx/shpapi.felh.tech.conf  /etc/nginx/conf.d/
+cp deploy/host-nginx/shpapp.felh.tech.conf /etc/nginx/conf.d/
 nginx -t && nginx -s reload
 ```
 
@@ -187,9 +193,8 @@ nginx -t && nginx -s reload
 
 - 如果两个域名走 Cloudflare 等 CDN，签发时先把 DNS 改成「仅 DNS / 灰云」，
   否则 CDN 的 HTTPS 跳转会导致 HTTP-01 校验失败。
-- 已经签过一张包含这两个域名的证书时，跳过第 2～4 步，直接改配置里的证书路径。
-- 配置里两个文件都引用 `live/api.shp.felh.tech/`；如果使用 `*.shp.felh.tech`
-  泛域名证书，把路径改成对应的 lineage 即可。
+- 复用 `*.felh.tech` 时不需要签发新证书，直接复制两个 conf 并 reload 即可。
+- 单独签发后记得同步修改两个 conf 里的证书路径。
 
 ### 配置要点
 
@@ -200,8 +205,8 @@ nginx -t && nginx -s reload
 - **WebSocket**：`/ws/` 单独配置 `Upgrade` / `Connection`，用于 FHIR Subscription、Agent、
   AI realtime。
 - **前端**：`MEDPLUM_BASE_URL` 填 API 的公网地址
-  （`https://api.shp.felh.tech/`），`MEDPLUM_ALLOWED_ORIGINS` 填
-  `https://mapp.shp.felh.tech`。
+  （`https://shpapi.felh.tech/`），`MEDPLUM_ALLOWED_ORIGINS` 填
+  `https://shpapp.felh.tech`。
 - 外层 nginx 与容器内 nginx 都会开启 gzip，重复压缩不会叠加（已压缩响应不会被再次压缩），
   但如需完全由外层控制，可删掉 `deploy/nginx-app.conf` 里的 gzip 配置。
 
