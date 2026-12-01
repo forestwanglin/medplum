@@ -26,9 +26,9 @@ vi .env.prod
 
 ```dotenv
 # 浏览器实际访问的地址，不是容器内的 hostname
-MEDPLUM_BASE_URL=https://api.example.com/
-MEDPLUM_APP_BASE_URL=https://app.example.com/
-MEDPLUM_STORAGE_BASE_URL=https://api.example.com/storage/
+MEDPLUM_BASE_URL=https://api.shp.felh.tech/
+MEDPLUM_APP_BASE_URL=https://mapp.shp.felh.tech/
+MEDPLUM_STORAGE_BASE_URL=https://api.shp.felh.tech/storage/
 
 # 已存在的数据库 / Redis
 MEDPLUM_DATABASE_HOST=host.docker.internal   # 见下方“网络说明”
@@ -41,7 +41,7 @@ MEDPLUM_REDIS_HOST=host.docker.internal
 MEDPLUM_REDIS_PORT=6379
 MEDPLUM_REDIS_PASSWORD=
 
-MEDPLUM_ALLOWED_ORIGINS=https://app.example.com
+MEDPLUM_ALLOWED_ORIGINS=https://mapp.shp.felh.tech
 ```
 
 `.env.prod` 已加入 `.gitignore`，不会被提交。
@@ -120,36 +120,53 @@ docker compose -f docker-compose.prod.yml -f docker-compose.prod.override.yml \
 
 ## 5. 反向代理（HTTPS）
 
-nginx 示例（证书路径按实际修改）：
+仓库里已经按 `api.shp.felh.tech` / `mapp.shp.felh.tech` 写好了宿主机 nginx 配置：
 
-```nginx
-server {
-    listen 443 ssl;
-    server_name app.example.com;
+- `deploy/host-nginx/api.shp.felh.tech.conf` → `127.0.0.1:8103`
+- `deploy/host-nginx/mapp.shp.felh.tech.conf` → `127.0.0.1:3000`
 
-    location / {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_set_header Host $host;
-    }
-}
-
-server {
-    listen 443 ssl;
-    server_name api.example.com;
-
-    client_max_body_size 100m;
-
-    location / {
-        proxy_pass http://127.0.0.1:8103;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
+```bash
+cp deploy/host-nginx/api.shp.felh.tech.conf  /etc/nginx/conf.d/
+cp deploy/host-nginx/mapp.shp.felh.tech.conf /etc/nginx/conf.d/
+nginx -t && nginx -s reload
 ```
 
-前端和 API 使用不同域名时，`MEDPLUM_ALLOWED_ORIGINS` 必须包含前端域名；
-server 已默认信任一层代理（`trust proxy = 1`）。
+### 证书
+
+`/etc/letsencrypt/live/felh.tech/` 下的证书通常只覆盖 `felh.tech` / `*.felh.tech`，
+**不覆盖 `api.shp.felh.tech` 这种三级域名**。先确认：
+
+```bash
+certbot certificates
+```
+
+没有覆盖这两个域名时，签发一张同时包含两个域名的证书（DNS 需已解析到本机）：
+
+```bash
+certbot certonly --nginx -d api.shp.felh.tech -d mapp.shp.felh.tech
+# 证书路径为 /etc/letsencrypt/live/api.shp.felh.tech/
+```
+
+> 首次部署时的顺序：证书还不存在时，443 server 块会因找不到证书导致 `nginx -t` 失败。
+> 先把两个配置文件里的 443 server 块注释掉，只保留 80 端口块，
+> `nginx -t && nginx -s reload` 后执行 certbot，签发成功后再取消注释并 reload。
+
+配置里两个文件都引用 `live/api.shp.felh.tech/`；如果使用 `*.shp.felh.tech` 泛域名证书，
+把路径改成对应的 lineage 即可。
+
+### 配置要点
+
+- **API**：`X-Forwarded-Proto`、`X-Forwarded-For` 必须透传，server 默认信任一层代理
+  （`trust proxy = 1`）；`client_max_body_size` 要能容纳 FHIR batch 和附件上传（示例 200m）。
+- **流式接口**：Bot `$execute`、`$ai` 返回 `text/event-stream`，API 的 `location /` 关闭了
+  `proxy_buffering` / `proxy_request_buffering`，否则流式结果会被 nginx 缓冲。
+- **WebSocket**：`/ws/` 单独配置 `Upgrade` / `Connection`，用于 FHIR Subscription、Agent、
+  AI realtime。
+- **前端**：`MEDPLUM_BASE_URL` 填 API 的公网地址
+  （`https://api.shp.felh.tech/`），`MEDPLUM_ALLOWED_ORIGINS` 填
+  `https://mapp.shp.felh.tech`。
+- 外层 nginx 与容器内 nginx 都会开启 gzip，重复压缩不会叠加（已压缩响应不会被再次压缩），
+  但如需完全由外层控制，可删掉 `deploy/nginx-app.conf` 里的 gzip 配置。
 
 ## 6. 升级
 
