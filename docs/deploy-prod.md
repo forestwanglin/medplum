@@ -131,28 +131,65 @@ cp deploy/host-nginx/mapp.shp.felh.tech.conf /etc/nginx/conf.d/
 nginx -t && nginx -s reload
 ```
 
-### 证书
+### 证书（先签证书，再启用 443 配置）
 
 `/etc/letsencrypt/live/felh.tech/` 下的证书通常只覆盖 `felh.tech` / `*.felh.tech`，
 **不覆盖 `api.shp.felh.tech` 这种三级域名**。先确认：
 
 ```bash
 certbot certificates
+# 或者直接看现有证书包含哪些域名
+openssl x509 -in /etc/letsencrypt/live/felh.tech/fullchain.pem -noout -text \
+  | grep -A1 'Subject Alternative Name'
 ```
 
-没有覆盖这两个域名时，签发一张同时包含两个域名的证书（DNS 需已解析到本机）：
+如果确实不包含这两个域名，按下面的顺序操作（先只启用 80 端口，避免
+`nginx -t` 因证书不存在而失败）：
 
 ```bash
-certbot certonly --nginx -d api.shp.felh.tech -d mapp.shp.felh.tech
-# 证书路径为 /etc/letsencrypt/live/api.shp.felh.tech/
+# 0. 确认 DNS 已解析到本机，且 80 端口可从公网访问
+dig +short api.shp.felh.tech
+dig +short mapp.shp.felh.tech
+
+# 1. 如果 443 配置已经复制进 conf.d，先移出去
+mkdir -p /root/medplum-nginx-backup
+mv /etc/nginx/conf.d/api.shp.felh.tech.conf /root/medplum-nginx-backup/ 2>/dev/null
+mv /etc/nginx/conf.d/mapp.shp.felh.tech.conf /root/medplum-nginx-backup/ 2>/dev/null
+
+# 2. 临时 80 端口 server，用于 ACME HTTP-01 校验
+mkdir -p /var/www/html/.well-known/acme-challenge
+cat > /etc/nginx/conf.d/medplum-acme.conf <<'EOF'
+server {
+    listen 80;
+    server_name api.shp.felh.tech mapp.shp.felh.tech;
+    location /.well-known/acme-challenge/ {
+        root /var/www/html;
+    }
+}
+EOF
+nginx -t && nginx -s reload
+
+# 3. 签发证书（第一个 -d 决定 lineage 目录名）
+certbot certonly --webroot -w /var/www/html \
+  -d api.shp.felh.tech -d mapp.shp.felh.tech
+
+# 4. 确认证书文件存在
+ls -l /etc/letsencrypt/live/api.shp.felh.tech/
+
+# 5. 启用正式配置
+rm -f /etc/nginx/conf.d/medplum-acme.conf
+cp deploy/host-nginx/api.shp.felh.tech.conf  /etc/nginx/conf.d/
+cp deploy/host-nginx/mapp.shp.felh.tech.conf /etc/nginx/conf.d/
+nginx -t && nginx -s reload
 ```
 
-> 首次部署时的顺序：证书还不存在时，443 server 块会因找不到证书导致 `nginx -t` 失败。
-> 先把两个配置文件里的 443 server 块注释掉，只保留 80 端口块，
-> `nginx -t && nginx -s reload` 后执行 certbot，签发成功后再取消注释并 reload。
+说明：
 
-配置里两个文件都引用 `live/api.shp.felh.tech/`；如果使用 `*.shp.felh.tech` 泛域名证书，
-把路径改成对应的 lineage 即可。
+- 如果两个域名走 Cloudflare 等 CDN，签发时先把 DNS 改成「仅 DNS / 灰云」，
+  否则 CDN 的 HTTPS 跳转会导致 HTTP-01 校验失败。
+- 已经签过一张包含这两个域名的证书时，跳过第 2～4 步，直接改配置里的证书路径。
+- 配置里两个文件都引用 `live/api.shp.felh.tech/`；如果使用 `*.shp.felh.tech`
+  泛域名证书，把路径改成对应的 lineage 即可。
 
 ### 配置要点
 
