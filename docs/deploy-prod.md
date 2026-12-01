@@ -271,24 +271,41 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod \
 
 或在宿主机 `~/.docker/config.json` 的 `proxies.default` 中配置代理。
 
-### 使用阿里云 npm 镜像
+### 使用国内 npm 镜像
 
-两个 Dockerfile 默认已使用阿里云 npmmirror：
+两个 Dockerfile 默认使用腾讯云镜像：
 
 ```dockerfile
-ARG NPM_REGISTRY=https://registry.npmmirror.com
+ARG NPM_REGISTRY=https://mirrors.cloud.tencent.com/npm/
 RUN npm config set registry "$NPM_REGISTRY" && npm ci ...
 ```
 
 `docker-compose.prod.yml` 会把 `.env.prod` 里的 `NPM_REGISTRY` 作为构建参数传入，
-默认值是 `https://registry.npmmirror.com`。改为官方源或阿里云 ECS 内网源：
+默认值即上面的腾讯云地址。可在 `.env.prod` 中覆盖：
 
 ```dotenv
 # 官方源
 # NPM_REGISTRY=https://registry.npmjs.org
 
-# 阿里云 ECS 内网源（仅阿里云机器可用，不消耗公网流量）
-# NPM_REGISTRY=https://mirrors.cloud.aliyuncs.com/npm/
+# 华为云镜像
+# NPM_REGISTRY=https://repo.huaweicloud.com/repository/npm/
+```
+
+**不要用阿里云 npmmirror**：它缺少 `dcmjs-dimse@0.4.0`，`npm ci` 会报
+`404 GET https://cdn.npmmirror.com/packages/dcmjs-dimse/0.4.0/...`。
+实测结果（2026-12）：
+
+| 源 | dcmjs-dimse-0.4.0.tgz |
+|----|-----------------------|
+| registry.npmjs.org | 200 |
+| registry.npmmirror.com（阿里云） | 404 |
+| mirrors.cloud.tencent.com/npm/ | 200 |
+| repo.huaweicloud.com/repository/npm/ | 200 |
+
+如果以后 npmmirror 补齐了这个包，可以再切回：
+
+```dotenv
+NPM_REGISTRY=https://registry.npmmirror.com
 ```
 
 `package-lock.json` 里的 `resolved` 仍然是 `registry.npmjs.org`，不需要改：
@@ -300,7 +317,7 @@ Docker 配置镜像加速，例如 `/etc/docker/daemon.json`：
 
 ```json
 {
-  "registry-mirrors": ["https://<你的阿里云容器镜像加速地址>.mirror.aliyuncs.com"]
+  "registry-mirrors": ["https://<你的容器镜像加速地址>.mirror.aliyuncs.com"]
 }
 ```
 
