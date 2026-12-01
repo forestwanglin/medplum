@@ -1,0 +1,15 @@
+# Custom Dockerfile for production deployment (not the official hardened image)
+FROM node:24-alpine
+
+WORKDIR /usr/src/medplum
+
+# Copy everything (monorepo needs all workspace package.json files for npm ci)
+COPY . .
+
+# Install dependencies and build server
+RUN npm ci && npm run build --workspace=@medplum/server
+
+EXPOSE 8103
+
+# Run server with env-based config (MEDPLUM_* env vars)
+CMD ["node", "--experimental-loader=@opentelemetry/instrumentation/hook.mjs", "--import", "./packages/server/dist/otel/instrumentation.js", "packages/server/dist/index.js", "env"]
