@@ -6,8 +6,9 @@ WORKDIR /usr/src/medplum
 # Copy everything (monorepo needs all workspace package.json files for npm ci)
 COPY . .
 
-# Install dependencies and build server
-RUN npm ci && npm run build --workspace=@medplum/server
+# Install dependencies and build the server together with its workspace dependencies
+# (turbo resolves the `^build` dependency chain for @medplum/server)
+RUN npm ci && npx turbo run build --filter=@medplum/server
 
 EXPOSE 8103
 

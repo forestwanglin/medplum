@@ -8,6 +8,7 @@ node_modules/
 
 # Dotenv
 .env
+.env.prod
 
 .failed
 prettier-fmt.err
