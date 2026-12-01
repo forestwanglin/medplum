@@ -10,14 +10,17 @@ COPY . .
 # 可用 --build-arg NPM_REGISTRY=https://registry.npmjs.org 覆盖回官方源。
 ARG NPM_REGISTRY=https://mirrors.cloud.tencent.com/npm/
 
-# Install all packages/* workspaces but skip examples/* — examples/foomedical
-# depends on a GitHub release tarball that fails with ECONNRESET on some
-# networks. Installing every package keeps hoisted dev type packages (for
-# example @types/semver from @medplum/cli) available, matching what a full
-# monorepo install provides.
+# Install all packages/* workspaces except packages/docs. The docs workspace
+# pulls hugo-bin, whose postinstall downloads Hugo from GitHub and fails on
+# restricted networks. Installing all other packages keeps the hoisted dev
+# type packages (for example @types/semver from @medplum/cli) available.
+# examples/* is skipped for the same reason (foomedical downloads a GitHub
+# release tarball).
 RUN npm config set registry "$NPM_REGISTRY" \
  && set --; \
-    for d in packages/*/; do set -- "$@" "--workspace=${d%/}"; done; \
+    for d in packages/*/; do \
+      [ "$d" = "packages/docs/" ] || set -- "$@" "--workspace=${d%/}"; \
+    done; \
     npm ci --no-audit --no-fund "$@" --include-workspace-root \
  && npx turbo run build --filter=@medplum/server
 

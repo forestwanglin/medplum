@@ -22,12 +22,14 @@ COPY . .
 # 可用 --build-arg NPM_REGISTRY=https://registry.npmjs.org 覆盖回官方源。
 ARG NPM_REGISTRY=https://mirrors.cloud.tencent.com/npm/
 
-# Install all packages/* workspaces but skip examples/* — examples/foomedical
-# depends on a GitHub release tarball that fails with ECONNRESET on some
-# networks.
+# Install all packages/* workspaces except packages/docs (hugo-bin downloads
+# Hugo from GitHub) and examples/* (foomedical downloads a GitHub release
+# tarball); both fail on restricted networks.
 RUN npm config set registry "$NPM_REGISTRY" \
  && set --; \
-    for d in packages/*/; do set -- "$@" "--workspace=${d%/}"; done; \
+    for d in packages/*/; do \
+      [ "$d" = "packages/docs/" ] || set -- "$@" "--workspace=${d%/}"; \
+    done; \
     npm ci --no-audit --no-fund "$@" --include-workspace-root \
  && npx turbo run build --filter=@medplum/app --env-mode=loose
 

@@ -246,15 +246,21 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d
 npm error network request to https://github.com/smart-health-checkin/client/releases/download/... failed
 ```
 
-`Dockerfile.prod` / `Dockerfile.app` 已改为只安装 `packages/*` 下的 workspace，
-跳过 `examples/*`：
+`Dockerfile.prod` / `Dockerfile.app` 已改为安装 `packages/*` 下的 workspace，
+但跳过 `packages/docs` 和 `examples/*`：
 
 ```bash
-set --; for d in packages/*/; do set -- "$@" "--workspace=${d%/}"; done
+set --; for d in packages/*/; do \
+  [ "$d" = "packages/docs/" ] || set -- "$@" "--workspace=${d%/}"; \
+done
 npm ci --no-audit --no-fund "$@" --include-workspace-root
 ```
 
-因此构建 server / app 不再访问该 GitHub 地址。这里没有只挑 server/app 的少量依赖，
+- 跳过 `examples/*`：foomedical 依赖 GitHub Releases 上的 tarball。
+- 跳过 `packages/docs`：它的 `hugo-bin` 在 postinstall 阶段从 GitHub 下载 Hugo 二进制，
+  受限网络下同样会 `socket hang up`，而 server / app 镜像不需要文档站。
+
+因此构建 server / app 不再访问这些 GitHub 地址。这里没有只挑 server/app 的少量依赖，
 是因为 monorepo 里有跨 package 的提升依赖（例如 `@medplum/core` 的测试编译需要
 `@medplum/mock` 带来的 `@types/pdfmake`，`@medplum/server` 需要 `@medplum/cli`
 带来的 `@types/semver`），只装子集会缺少这些类型包。安装全部 `packages/*`
