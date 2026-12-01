@@ -6,9 +6,15 @@ WORKDIR /usr/src/medplum
 # Copy everything (monorepo needs all workspace package.json files for npm ci)
 COPY . .
 
-# Install dependencies and build the server together with its workspace dependencies
-# (turbo resolves the `^build` dependency chain for @medplum/server)
-RUN npm ci && npx turbo run build --filter=@medplum/server
+# Install all packages/* workspaces but skip examples/* — examples/foomedical
+# depends on a GitHub release tarball that fails with ECONNRESET on some
+# networks. Installing every package keeps hoisted dev type packages (for
+# example @types/semver from @medplum/cli) available, matching what a full
+# monorepo install provides.
+RUN set --; \
+    for d in packages/*/; do set -- "$@" "--workspace=${d%/}"; done; \
+    npm ci --no-audit --no-fund "$@" --include-workspace-root \
+ && npx turbo run build --filter=@medplum/server
 
 EXPOSE 8103
 

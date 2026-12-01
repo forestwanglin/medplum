@@ -18,9 +18,13 @@ ENV MEDPLUM_BASE_URL=__MEDPLUM_BASE_URL__ \
 
 COPY . .
 
-# `--env-mode=loose` keeps the placeholder env vars visible to the Vite build
-# even though they are not all declared in turbo.json.
-RUN npm ci && npx turbo run build --filter=@medplum/app --env-mode=loose
+# Install all packages/* workspaces but skip examples/* — examples/foomedical
+# depends on a GitHub release tarball that fails with ECONNRESET on some
+# networks.
+RUN set --; \
+    for d in packages/*/; do set -- "$@" "--workspace=${d%/}"; done; \
+    npm ci --no-audit --no-fund "$@" --include-workspace-root \
+ && npx turbo run build --filter=@medplum/app --env-mode=loose
 
 FROM nginxinc/nginx-unprivileged:1.31-alpine
 

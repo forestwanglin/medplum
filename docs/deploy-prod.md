@@ -234,3 +234,39 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d
 注意：`app` 的配置是在容器启动时由 entrypoint 替换进静态文件的，改了 `.env.prod` 中
 `MEDPLUM_BASE_URL` / `MEDPLUM_REGISTER_ENABLED` 等前端变量后，需要重建或至少重启
 `medplum-app` 容器，仅刷新浏览器无效。
+
+## 8. 构建问题
+
+### `npm ci` 报 ECONNRESET（github.com/smart-health-checkin/client）
+
+完整 `npm ci` 会安装所有 workspace，其中 `examples/foomedical` 依赖
+`@smart-health-checkin/client`，该包从 GitHub Releases 下载，网络受限时会失败：
+
+```text
+npm error network request to https://github.com/smart-health-checkin/client/releases/download/... failed
+```
+
+`Dockerfile.prod` / `Dockerfile.app` 已改为只安装 `packages/*` 下的 workspace，
+跳过 `examples/*`：
+
+```bash
+set --; for d in packages/*/; do set -- "$@" "--workspace=${d%/}"; done
+npm ci --no-audit --no-fund "$@" --include-workspace-root
+```
+
+因此构建 server / app 不再访问该 GitHub 地址。这里没有只挑 server/app 的少量依赖，
+是因为 monorepo 里有跨 package 的提升依赖（例如 `@medplum/core` 的测试编译需要
+`@medplum/mock` 带来的 `@types/pdfmake`，`@medplum/server` 需要 `@medplum/cli`
+带来的 `@types/semver`），只装子集会缺少这些类型包。安装全部 `packages/*`
+可以保持和完整 `npm ci` 一致的提升结果。
+
+如果确实需要在 Docker 中安装 examples（例如构建 foomedical），则需要让构建容器能访问
+GitHub，可通过 Docker 构建代理：
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod \
+  build --build-arg HTTPS_PROXY=http://127.0.0.1:7890 \
+        --build-arg HTTP_PROXY=http://127.0.0.1:7890 medplum-server
+```
+
+或在宿主机 `~/.docker/config.json` 的 `proxies.default` 中配置代理。
