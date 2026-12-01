@@ -270,3 +270,38 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod \
 ```
 
 或在宿主机 `~/.docker/config.json` 的 `proxies.default` 中配置代理。
+
+### 使用阿里云 npm 镜像
+
+两个 Dockerfile 默认已使用阿里云 npmmirror：
+
+```dockerfile
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+RUN npm config set registry "$NPM_REGISTRY" && npm ci ...
+```
+
+`docker-compose.prod.yml` 会把 `.env.prod` 里的 `NPM_REGISTRY` 作为构建参数传入，
+默认值是 `https://registry.npmmirror.com`。改为官方源或阿里云 ECS 内网源：
+
+```dotenv
+# 官方源
+# NPM_REGISTRY=https://registry.npmjs.org
+
+# 阿里云 ECS 内网源（仅阿里云机器可用，不消耗公网流量）
+# NPM_REGISTRY=https://mirrors.cloud.aliyuncs.com/npm/
+```
+
+`package-lock.json` 里的 `resolved` 仍然是 `registry.npmjs.org`，不需要改：
+npm 的 `replace-registry-host` 默认会把 `registry.npmjs.org` 替换成当前配置的 registry，
+只有 GitHub tarball 这类非 registry 地址不受影响（已通过跳过 examples 规避）。
+
+如果连 `node:24-alpine` / `nginxinc/nginx-unprivileged` 基础镜像拉取也慢，需要在宿主机
+Docker 配置镜像加速，例如 `/etc/docker/daemon.json`：
+
+```json
+{
+  "registry-mirrors": ["https://<你的阿里云容器镜像加速地址>.mirror.aliyuncs.com"]
+}
+```
+
+改完执行 `systemctl restart docker`。

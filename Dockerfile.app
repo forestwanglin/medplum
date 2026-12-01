@@ -18,10 +18,14 @@ ENV MEDPLUM_BASE_URL=__MEDPLUM_BASE_URL__ \
 
 COPY . .
 
+# npm 镜像，默认使用阿里云 npmmirror；可 --build-arg NPM_REGISTRY=https://registry.npmjs.org 覆盖
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+
 # Install all packages/* workspaces but skip examples/* — examples/foomedical
 # depends on a GitHub release tarball that fails with ECONNRESET on some
 # networks.
-RUN set --; \
+RUN npm config set registry "$NPM_REGISTRY" \
+ && set --; \
     for d in packages/*/; do set -- "$@" "--workspace=${d%/}"; done; \
     npm ci --no-audit --no-fund "$@" --include-workspace-root \
  && npx turbo run build --filter=@medplum/app --env-mode=loose

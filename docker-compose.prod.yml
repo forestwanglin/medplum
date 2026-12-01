@@ -16,6 +16,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.prod
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
     image: medplum-server:prod
     restart: unless-stopped
     env_file:
@@ -45,6 +47,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.app
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
     image: medplum-app:prod
     restart: unless-stopped
     depends_on:

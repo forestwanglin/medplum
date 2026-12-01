@@ -6,12 +6,16 @@ WORKDIR /usr/src/medplum
 # Copy everything (monorepo needs all workspace package.json files for npm ci)
 COPY . .
 
+# npm 镜像，默认使用阿里云 npmmirror；可 --build-arg NPM_REGISTRY=https://registry.npmjs.org 覆盖
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+
 # Install all packages/* workspaces but skip examples/* — examples/foomedical
 # depends on a GitHub release tarball that fails with ECONNRESET on some
 # networks. Installing every package keeps hoisted dev type packages (for
 # example @types/semver from @medplum/cli) available, matching what a full
 # monorepo install provides.
-RUN set --; \
+RUN npm config set registry "$NPM_REGISTRY" \
+ && set --; \
     for d in packages/*/; do set -- "$@" "--workspace=${d%/}"; done; \
     npm ci --no-audit --no-fund "$@" --include-workspace-root \
  && npx turbo run build --filter=@medplum/server
